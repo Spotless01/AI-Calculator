@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>AI Voice Calculator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+<script src="https://cdn.jsdelivr.net/npm/mathjs@11/lib/browser/math.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/nerdamer.core.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/Algebra.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/Calculus.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/Solve.js"></script>
+
+<script>
+window.MathJax = {
+  tex: { inlineMath: [['\\(', '\\)']] },
+  svg: { fontCache: 'global' }
+};
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+
+<link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+
+<div id="boot" class="screen active" data-screen="boot">
+  <div class="boot-text">Initializing System<span class="dots"></span></div>
+</div>
+
+<div id="intro" class="screen" data-screen="intro">
+  <div class="intro-text"></div>
+</div>
+
+<div id="calc" class="screen" data-screen="calc">
+
+  <header>
+    <h1>AI Voice Calculator</h1>
+
+    <div class="controls">
+      <label><input type="checkbox" id="speechToggle" checked> Speak</label>
+      <button id="voiceBtn">🎤</button>
+
+      <select id="themeSelect">
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+      </select>
+    </div>
+  </header>
+
+  <div class="mode-tabs">
+    <button class="mode-btn active" data-mode="basic">Basic</button>
+    <button class="mode-btn" data-mode="scientific">Scientific</button>
+  </div>
+
+  <main class="calculator-layout">
+
+    <section class="left-panel">
+      <div class="holo-core">
+        <div class="scanline"></div>
+
+        <div class="display">
+          <div id="expression">0</div>
+          <div id="result">—</div>
+        </div>
+      </div>
+
+      <div id="basicKeys" class="keypad holo-keys active">
+        <button>7</button><button>8</button><button>9</button><button>/</button>
+        <button>4</button><button>5</button><button>6</button><button>*</button>
+        <button>1</button><button>2</button><button>3</button><button>-</button>
+        <button>0</button><button>.</button><button>=</button><button>+</button>
+        <button class="wide">AC</button>
+      </div>
+
+      <div id="scientificKeys" class="keypad holo-keys">
+        <button>sin</button><button>cos</button><button>tan</button><button>(</button><button>)</button>
+        <button>log</button><button>ln</button><button>√</button><button>^</button><button>!</button>
+        <button>π</button><button>e</button><button>abs</button><button>mod</button><button>,</button>
+        <button>mean</button><button>median</button><button>std</button><button>variance</button><button>min</button>
+        <button>max</button><button>[</button><button>]</button><button>=</button><button>AC</button>
+      </div>
+    </section>
+
+    <section class="steps-panel">
+      <h2>Solution Steps</h2>
+      <div id="stepsBox">
+        <p>Steps will appear here after calculation.</p>
+      </div>
+    </section>
+
+  </main>
+
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
