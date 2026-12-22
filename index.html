@@ -1,99 +1,108 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-<meta charset="UTF-8" />
-<title>AI Voice Calculator</title>
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-
-<script src="https://cdn.jsdelivr.net/npm/mathjs@11/lib/browser/math.js"></script>
-
-<script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/nerdamer.core.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/Algebra.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/Calculus.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/Solve.js"></script>
-
-<script>
-window.MathJax = {
-  tex: { inlineMath: [['\\(', '\\)']] },
-  svg: { fontCache: 'global' }
-};
-</script>
-<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
-
-<link rel="stylesheet" href="style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101619">
+  <title>AI Voice Calculator · Spotless</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/math.js"></script>
+  <script defer src="vendor/nerdamer.js"></script>
+  <script defer src="mathjax-config.js"></script>
+  <script defer src="vendor/mathjax.js"></script>
+  <script defer src="engine.js"></script>
+  <script defer src="script.js"></script>
 </head>
-
 <body>
-
-<div id="boot" class="screen active" data-screen="boot">
-  <div class="boot-text">Initializing System<span class="dots"></span></div>
-</div>
-
-<div id="intro" class="screen" data-screen="intro">
-  <div class="intro-text"></div>
-</div>
-
-<div id="calc" class="screen" data-screen="calc">
-
-  <header>
-    <h1>AI Voice Calculator</h1>
-
-    <div class="controls">
-      <label><input type="checkbox" id="speechToggle" checked> Speak</label>
-      <button id="voiceBtn">🎤</button>
-
-      <select id="themeSelect">
-        <option value="dark">Dark</option>
-        <option value="light">Light</option>
-      </select>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./" aria-label="Calculator home"><span class="brand-icon" aria-hidden="true">∑</span><span class="brand-name">Voice<span>Calc</span><small>by Spotless</small></span></a>
+      <div class="header-actions">
+        <label class="speech-switch" title="Speak calculation results"><input id="speechToggle" type="checkbox" checked><span class="toggle"></span><span>Voice output</span></label>
+        <button id="themeToggle" class="icon-button" aria-label="Switch to light theme" title="Switch theme"><span id="themeIcon" aria-hidden="true">☀</span></button>
+      </div>
     </div>
   </header>
-
-  <div class="mode-tabs">
-    <button class="mode-btn active" data-mode="basic">Basic</button>
-    <button class="mode-btn" data-mode="scientific">Scientific</button>
-  </div>
-
-  <main class="calculator-layout">
-
-    <section class="left-panel">
-      <div class="holo-core">
-        <div class="scanline"></div>
-
-        <div class="display">
-          <div id="expression">0</div>
-          <div id="result">—</div>
+  <main class="workspace">
+    <section class="page-heading">
+      <div><h1>AI Voice Calculator</h1><p>Type, tap or speak a problem.</p></div>
+      <span class="local-status"><span></span> Local math engine</span>
+    </section>
+    <div class="layout">
+      <section class="calculator card" aria-label="Calculator">
+        <div class="calculator-toolbar">
+          <div class="mode-tabs" role="group" aria-label="Calculator mode">
+            <button type="button" class="mode-btn active" data-mode="basic" aria-pressed="true">Basic</button>
+            <button type="button" class="mode-btn" data-mode="scientific" aria-pressed="false">Scientific</button>
+          </div>
+          <div class="angle-toggle" role="group" aria-label="Trigonometric angle unit"><button data-angle="DEG" class="active" aria-pressed="true">DEG</button><button data-angle="RAD" aria-pressed="false">RAD</button></div>
         </div>
-      </div>
-
-      <div id="basicKeys" class="keypad holo-keys active">
-        <button>7</button><button>8</button><button>9</button><button>/</button>
-        <button>4</button><button>5</button><button>6</button><button>*</button>
-        <button>1</button><button>2</button><button>3</button><button>-</button>
-        <button>0</button><button>.</button><button>=</button><button>+</button>
-        <button class="wide">AC</button>
-      </div>
-
-      <div id="scientificKeys" class="keypad holo-keys">
-        <button>sin</button><button>cos</button><button>tan</button><button>(</button><button>)</button>
-        <button>log</button><button>ln</button><button>√</button><button>^</button><button>!</button>
-        <button>π</button><button>e</button><button>abs</button><button>mod</button><button>,</button>
-        <button>mean</button><button>median</button><button>std</button><button>variance</button><button>min</button>
-        <button>max</button><button>[</button><button>]</button><button>=</button><button>AC</button>
-      </div>
-    </section>
-
-    <section class="steps-panel">
-      <h2>Solution Steps</h2>
-      <div id="stepsBox">
-        <p>Steps will appear here after calculation.</p>
-      </div>
-    </section>
-
+        <div class="display">
+          <div class="display-top"><label for="expression">Expression</label><button class="text-btn" id="copyResult" type="button" disabled>Copy answer</button></div>
+          <textarea id="expression" rows="2" placeholder="0" spellcheck="false" autocomplete="off" aria-describedby="inputHelp"></textarea>
+          <div id="mathPreview" class="math-preview" aria-hidden="true"></div>
+          <div class="result-row"><span class="equals-sign" aria-hidden="true">=</span><output id="result" aria-live="polite">0</output></div>
+          <div class="display-meta"><span id="resultSource">Ready to calculate</span><button id="readResult" class="text-btn" disabled>Read answer</button></div>
+        </div>
+        <div class="voice-row">
+          <button id="voiceBtn" class="voice-button" type="button" aria-pressed="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6"/></svg><span id="voiceLabel">Speak calculation</span></button>
+          <span id="voiceStatus" role="status">Say “what is 25 times 4?”</span>
+        </div>
+        <div class="key-zone">
+        <div id="scientificKeys" class="scientific-area" hidden>
+          <div class="scientific-heading"><span>Scientific functions</span><span>Sample variance &amp; standard deviation</span></div>
+          <div class="scientific-grid" id="scientificGrid">
+            <button data-key="sin(" title="Sine">sin</button><button data-key="cos(" title="Cosine">cos</button><button data-key="tan(" title="Tangent">tan</button><button data-key="asin(" title="Inverse sine">sin⁻¹</button><button data-key="acos(" title="Inverse cosine">cos⁻¹</button><button data-key="atan(" title="Inverse tangent">tan⁻¹</button>
+            <button data-key="log(" title="Base 10 logarithm">log</button><button data-key="ln(" title="Natural logarithm">ln</button><button data-key="sqrt(" title="Square root">√</button><button data-key="cbrt(" title="Cube root">∛</button><button data-key="^2" title="Square">x²</button><button data-key="^" title="Power">xʸ</button>
+            <button data-key="pi" title="Pi">π</button><button data-key="e" title="Euler's number">e</button><button data-key="!" title="Factorial">x!</button><button data-key="abs(">abs</button><button data-key="mod(">mod</button><button data-key="i" title="Imaginary unit">i</button>
+            <button data-key="mean(">mean</button><button data-key="median(">median</button><button data-key="std(">std</button><button data-key="variance(">variance</button><button data-key="min(">min</button><button data-key="max(">max</button>
+            <button data-key="(">(</button><button data-key=")">)</button><button data-key="[">[</button><button data-key="]">]</button><button data-key=",">,</button><button data-key="x">x</button>
+            <button data-template="solve x^2-5*x+6=0" title="Insert example equation">solve</button><button data-key="=" title="Equation equality">= eq</button><button data-template="diff(x^3,x)" title="Insert derivative template">d/dx</button><button data-template="integrate(x^2,x)" title="Insert integral template">∫</button><button data-template="det([[1,2],[3,4]])" title="Insert determinant template">det</button><button data-template="factor(x^2-9)" title="Insert factor template">factor</button>
+          </div>
+        </div>
+        <div id="basicKeys" class="keypad">
+          <button data-action="clear" class="utility clear">AC</button><button data-action="backspace" class="utility" aria-label="Backspace">⌫</button><button data-key="%" class="utility" title="Percentage">%</button><button data-key="/" class="operator" aria-label="Divide">÷</button>
+          <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button><button data-key="*" class="operator" aria-label="Multiply">×</button>
+          <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button><button data-key="-" class="operator" aria-label="Subtract">−</button>
+          <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button><button data-key="+" class="operator" aria-label="Add">+</button>
+          <button data-key="0">0</button><button data-key=".">.</button><button data-key="ans" class="utility" title="Previous answer">Ans</button><button data-action="calculate" class="calculate" aria-label="Calculate">=</button>
+        </div>
+        </div>
+        <p id="inputHelp" class="input-help"><kbd>Enter</kbd> calculate <span>·</span> <kbd>Esc</kbd> clear <span>·</span> type a complete expression or word problem.</p>
+      </section>
+      <aside class="right-column">
+        <section class="card solution-card">
+          <div class="section-header"><div><h2>Solution steps</h2><p id="stepsSubtitle">Your working, explained.</p></div><button id="readSteps" class="text-btn" disabled>Read steps</button></div>
+          <div id="stepsBox" class="steps-box" aria-live="polite"><div class="empty-state"><div class="empty-icon" aria-hidden="true">↳</div><h3>Ready when you are</h3><p>Calculate an expression to see each operation and the final answer.</p></div></div>
+        </section>
+        <section class="card examples-card">
+          <div class="section-header"><div><h2>Try a calculation</h2><p>Tap an example to explore.</p></div></div>
+          <div id="examples" class="examples">
+            <button data-example="(25+15)*4"><span>Everyday arithmetic</span><code>(25 + 15) × 4</code><span class="example-arrow">↗</span></button>
+            <button data-example="sin(30)+cos(60)" data-science="true"><span>Trigonometry</span><code>sin(30) + cos(60)</code><span class="example-arrow">↗</span></button>
+            <button data-example="mean([12,18,24,30])" data-science="true"><span>Statistics</span><code>mean(12, 18, 24, 30)</code><span class="example-arrow">↗</span></button>
+            <button data-example="solve x^2-5*x+6=0" data-science="true"><span>Equation solving</span><code>x² − 5x + 6 = 0</code><span class="example-arrow">↗</span></button>
+            <button data-example="two billion plus three trillion"><span>Large numbers</span><code>2 billion + 3 trillion</code><span class="example-arrow">↗</span></button>
+          </div>
+        </section>
+        <section class="card history-card">
+          <div class="section-header"><div><h2>History</h2><p>Revisit your calculations.</p></div><button id="clearHistory" class="text-btn">Clear</button></div>
+          <div id="historyPanel" class="history-list"><p class="muted">No calculations yet.</p></div>
+        </section>
+        <details class="card tutor-card">
+          <summary><span><strong>AI word-problem tutor</strong><small>Optional online explanations</small></span><span class="chevron">⌄</span></summary>
+          <div class="tutor-content">
+            <p>Common calculations run locally without API costs. For general word problems, connect your own backend.</p>
+            <label for="apiEndpoint">Backend endpoint</label><input id="apiEndpoint" type="url" placeholder="https://your-backend.example/solve-word-problem">
+            <label class="check-line"><input id="autoAI" type="checkbox"> Use AI when a local problem cannot be solved</label>
+            <button id="askAI" class="secondary-button">Ask AI about current input</button>
+            <p id="aiStatus" role="status">AI is optional. Its answers may be incorrect and require API credits.</p>
+          </div>
+        </details>
+      </aside>
+    </div>
+    <footer><span>Spotless · AI Voice Calculator</span><span>Local computation · Voice accessibility · Optional AI tutor</span></footer>
   </main>
-
-</div>
-
-<script src="script.js"></script>
+  <noscript>Enable JavaScript to use the calculator.</noscript>
 </body>
 </html>

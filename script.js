@@ -1,659 +1,209 @@
-/* =====================================================
-   AI VOICE CALCULATOR — VERSION 9
-   Basic Mode • Scientific Mode • Voice • Steps
-===================================================== */
-
-math.config({
-  number: "BigNumber",
-  precision: 128
-});
-
-math.import({
-  sin: x => math.bignumber(Math.sin(Number(x) * Math.PI / 180)),
-  cos: x => math.bignumber(Math.cos(Number(x) * Math.PI / 180)),
-  tan: x => math.bignumber(Math.tan(Number(x) * Math.PI / 180)),
-
-  // log base 10
-  log: x => math.bignumber(Math.log10(Number(x))),
-
-  // natural log
-  ln: x => math.bignumber(Math.log(Number(x)))
-}, { override: true });
-
-let expression = "";
-let lastResult = null;
-let contextActive = false;
-let recognition;
-let voices = [];
-
-const screens = document.querySelectorAll(".screen");
-const introText = document.querySelector(".intro-text");
-const expEl = document.getElementById("expression");
-const resEl = document.getElementById("result");
-const stepsBox = document.getElementById("stepsBox");
-const buttons = document.querySelectorAll(".holo-keys button");
-const voiceBtn = document.getElementById("voiceBtn");
-const themeSelect = document.getElementById("themeSelect");
-const speechToggle = document.getElementById("speechToggle");
-const modeBtns = document.querySelectorAll(".mode-btn");
-const basicKeys = document.getElementById("basicKeys");
-const scientificKeys = document.getElementById("scientificKeys");
-
-/* ================= SCREEN FLOW ================= */
-function showScreen(name) {
-  screens.forEach(s => s.classList.remove("active"));
-  document.querySelector(`[data-screen="${name}"]`)?.classList.add("active");
-}
-
-showScreen("boot");
-
-setTimeout(() => {
-  showScreen("intro");
-  typeIntro();
-}, 1800);
-
-function typeIntro() {
-  const message = "Hello, I am your AI voice calculator. Choose Basic or Scientific mode.";
-  introText.textContent = "";
-  let i = 0;
-
-  const typer = setInterval(() => {
-    introText.textContent += message[i++] || "";
-    if (i >= message.length) {
-      clearInterval(typer);
-      setTimeout(() => {
-        showScreen("calc");
-        setupVoice();
-      }, 900);
-    }
-  }, 35);
-}
-
-/* ================= THEME ================= */
-function applyTheme(name) {
-  document.body.className = "";
-  document.body.classList.add(`theme-${name}`);
-  localStorage.setItem("theme", name);
-}
-
-applyTheme(localStorage.getItem("theme") || "dark");
-
-themeSelect.onchange = e => applyTheme(e.target.value);
-
-/* ================= VOICE OUTPUT ================= */
-speechSynthesis.onvoiceschanged = () => {
-  voices = speechSynthesis.getVoices();
-};
-
-function speak(text) {
-  if (!speechToggle.checked) return;
-  if (!speechSynthesis) return;
-
-  speechSynthesis.cancel();
-
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "en-US";
-  u.voice = voices.find(v => v.lang === "en-US") || voices[0];
-  u.rate = 0.95;
-
-  speechSynthesis.speak(u);
-}
-
-/* ================= MODE SWITCH ================= */
-modeBtns.forEach(btn => {
-  btn.onclick = () => {
-    modeBtns.forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-
-    const mode = btn.dataset.mode;
-
-    if (mode === "basic") {
-      basicKeys.classList.add("active");
-      scientificKeys.classList.remove("active");
-      speak("Basic calculator mode activated");
-    } else {
-      scientificKeys.classList.add("active");
-      basicKeys.classList.remove("active");
-      speak("Scientific calculator mode activated");
-    }
-  };
-});
-
-/* ================= DISPLAY ================= */
-function renderMath(el, value) {
-  el.innerHTML = `\\(${value}\\)`;
-  if (window.MathJax) MathJax.typesetPromise();
-}
-
-function updateExpression(value) {
-  expEl.textContent = value || "0";
-}
-
-/* ================= HELPERS ================= */
-function autoCloseExpression(expr) {
-  const openSquare = (expr.match(/\[/g) || []).length;
-  const closeSquare = (expr.match(/\]/g) || []).length;
-
-  if (openSquare > closeSquare) {
-    expr += "]".repeat(openSquare - closeSquare);
+/* VoiceCalc UI — local computation first; optional remote tutor. */
+(() => {
+  "use strict";
+  const $ = id=>document.getElementById(id);
+  const input=$("expression"), result=$("result"), stepsBox=$("stepsBox"), voiceBtn=$("voiceBtn"), engine=window.CalculatorEngine;
+  let mode="basic", angle="DEG", ans=null, current=null, afterResult=false, history=[], recognition=null, listening=false, version=0, controller=null;
+  const store=(k,v)=>{try{localStorage.setItem("voicecalc.v10."+k,JSON.stringify(v));}catch{}};
+  const load=(k,fallback)=>{try{return JSON.parse(localStorage.getItem("voicecalc.v10."+k))??fallback;}catch{return fallback;}};
+  function status(s){$("voiceStatus").textContent=s;}
+  function speak(s,force=false){
+    if((!$("speechToggle").checked&&!force)||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
+    const u=new SpeechSynthesisUtterance(String(s));
+    u.lang="en-US";u.rate=.95;
+    const voices=speechSynthesis.getVoices();
+    const voice=voices.find(v=>v.lang==="en-US")||voices.find(v=>v.lang.startsWith("en"));
+    if(voice)u.voice=voice;
+    speechSynthesis.cancel();speechSynthesis.speak(u);
   }
-
-  const openRound = (expr.match(/\(/g) || []).length;
-  const closeRound = (expr.match(/\)/g) || []).length;
-
-  if (openRound > closeRound) {
-    expr += ")".repeat(openRound - closeRound);
+  function speakable(s){return String(s).replace(/\bpi\b/g,"pie").replace(/\*/g," times ").replace(/\^/g," to the power of ").replace(/\//g," divided by ").replace(/=/g," equals ").replace(/\bans\b/g,"previous answer");}
+  function setTheme(theme){
+    document.documentElement.dataset.theme=theme;
+    $("themeIcon").textContent=theme==="dark"?"☀":"☾";
+    $("themeToggle").setAttribute("aria-label","Switch to "+(theme==="dark"?"light":"dark")+" theme");
+    store("theme",theme);
   }
-
-  return expr;
-}
-
-function cleanExpression(expr) {
-  return expr
-    .replace(/π/g, "pi")
-    .replace(/√/g, "sqrt")
-    .replace(/÷/g, "/")
-    .replace(/×/g, "*")
-    .replace(/(\d)(x)/gi, "$1*$2")
-    .replace(/(\d+)mod(\d+)/gi, "mod($1,$2)");
-}
-
-/* ================= EQUATION SOLVER ================= */
-function solveLinearEquation(equation) {
-  try {
-    let [left, right] = equation.split("=");
-
-    left = cleanExpression(left);
-    right = cleanExpression(right);
-
-    const f = x => math.evaluate(`(${left}) - (${right})`, { x });
-
-    const b = math.number(f(0));
-    const y1 = math.number(f(1));
-    const a = y1 - b;
-
-    if (a === 0) {
-      return {
-        result: "No unique solution",
-        steps: [
-          "Equation detected.",
-          "The calculator tried to rewrite it into the form ax + b = 0.",
-          "The x coefficient appears to be 0, so there is no unique solution."
-        ]
-      };
-    }
-
-    const x = -b / a;
-
-    return {
-      result: `x = ${x}`,
-      steps: [
-        `Original equation: ${equation}`,
-        `Move everything to one side: (${left}) - (${right}) = 0`,
-        `Identify the linear form: ax + b = 0`,
-        `Calculated a = ${a}`,
-        `Calculated b = ${b}`,
-        `Use x = -b / a`,
-        `x = ${x}`
-      ]
-    };
-
-  } catch {
-    return {
-      result: "Cannot solve",
-      steps: [
-        "The equation could not be solved.",
-        "This version supports simple linear equations such as 2x + 5 = 15."
-      ]
-    };
+  function setMode(next){
+    mode=next==="scientific"?"scientific":"basic";
+    document.querySelectorAll("[data-mode]").forEach(b=>{const on=b.dataset.mode===mode;b.classList.toggle("active",on);b.setAttribute("aria-pressed",on);});
+    $("scientificKeys").hidden=mode!=="scientific";document.querySelector(".key-zone").classList.toggle("science-mode",mode==="scientific");store("mode",mode);
   }
-}
-
-/* ================= STEP GENERATION ================= */
-function generateSteps(expr, result) {
-  const steps = [];
-
-  steps.push(`Expression entered: ${expr}`);
-
-  if (expr.includes("=")) {
-    return solveLinearEquation(expr).steps;
+  function setAngle(next){
+    angle=next==="RAD"?"RAD":"DEG";document.querySelectorAll("[data-angle]").forEach(b=>{const on=b.dataset.angle===angle;b.classList.toggle("active",on);b.setAttribute("aria-pressed",on);});store("angle",angle);
   }
-
-  if (/sin|cos|tan/.test(expr)) {
-    steps.push("Trigonometric function detected.");
-    steps.push("This calculator uses degrees, not radians.");
+  function cancelRequest(){version++;if(controller){controller.abort();controller=null;}}
+  function clearPreview(){const p=$("mathPreview");p.replaceChildren();}
+  function preview(tex,stamp){
+    clearPreview();
+    if(!tex||!window.MathJax)return;
+    Promise.resolve(MathJax.startup?.promise).then(()=>{
+      if(stamp!==version||typeof MathJax.tex2svgPromise!=="function")return;
+      return MathJax.tex2svgPromise(tex).then(node=>{if(stamp===version)$("mathPreview").replaceChildren(node);});
+    }).catch(()=>{});
   }
-
-  if (/sqrt/.test(expr)) {
-    steps.push("Square root function detected.");
-    steps.push("The calculator finds the number which, when multiplied by itself, gives the value inside the root.");
+  function showSteps(steps){
+    stepsBox.replaceChildren();
+    const list=document.createElement("ol");
+    for(const text of steps){const li=document.createElement("li");li.textContent=String(text);list.append(li);}
+    stepsBox.append(list);
   }
-
-  if (/log/.test(expr)) {
-    steps.push("Logarithm detected.");
-    steps.push("log(x) calculates the base-10 logarithm.");
+  function emptySteps(){
+    stepsBox.replaceChildren();
+    const div=document.createElement("div");div.className="empty-state";
+    const icon=document.createElement("div");icon.className="empty-icon";icon.textContent="↳";icon.setAttribute("aria-hidden","true");
+    const h=document.createElement("h3");h.textContent="Ready when you are";
+    const p=document.createElement("p");p.textContent="Calculate an expression to see each operation and the final answer.";
+    div.append(icon,h,p);stepsBox.append(div);
   }
-
-  if (/ln/.test(expr)) {
-    steps.push("Natural logarithm detected.");
-    steps.push("ln(x) calculates the logarithm using base e.");
+  function resultText(text,error=false){
+    result.textContent=text;result.classList.toggle("long",String(text).length>19);result.classList.toggle("error",error);
   }
-
-  if (/mean|median|std|variance|min|max/.test(expr)) {
-    steps.push("Statistical calculation detected.");
-    steps.push("The calculator evaluates the dataset using the selected statistical function.");
-  }
-
-  if (/[\^]/.test(expr)) {
-    steps.push("Power operation detected.");
-    steps.push("The base is raised to the given exponent.");
-  }
-
-  if (/[*/]/.test(expr)) {
-    steps.push("Multiplication or division is solved before addition or subtraction.");
-  }
-
-  if (/[+\-]/.test(expr)) {
-    steps.push("Addition and subtraction are solved after higher-priority operations.");
-  }
-
-  steps.push(`Final answer: ${result}`);
-
-  return steps;
-}
-
-function showSteps(steps) {
-  stepsBox.innerHTML = `
-    <ol>
-      ${steps.map(step => `<li>${step}</li>`).join("")}
-    </ol>
-  `;
-}
-
-
-function isSymbolicProblem(expr) {
-  return (
-    expr.includes("=") ||
-    expr.startsWith("solve") ||
-    expr.startsWith("expand") ||
-    expr.startsWith("factor") ||
-    expr.startsWith("simplify") ||
-    expr.startsWith("diff") ||
-    expr.startsWith("differentiate") ||
-    expr.startsWith("integrate")
-  );
-}
-
-function runCAS(expr) {
-  try {
-    let clean = expr.replace(/^solve/, "");
-
-    if (clean.includes("=")) {
-      const solution = nerdamer.solveEquations(clean, "x").toString();
-
-      return {
-        result: solution,
-        steps: [
-          `Equation detected: ${clean}`,
-          "The equation was sent to the symbolic algebra engine.",
-          "The solver isolated x where possible.",
-          `Solution: ${solution}`
-        ]
-      };
-    }
-
-    if (expr.startsWith("expand")) {
-      const inside = expr.replace("expand", "");
-      const result = nerdamer(`expand(${inside})`).toString();
-
-      return {
-        result,
-        steps: [
-          `Expression detected: ${inside}`,
-          "Expanded brackets and powers using symbolic algebra.",
-          `Result: ${result}`
-        ]
-      };
-    }
-
-    if (expr.startsWith("factor")) {
-      const inside = expr.replace("factor", "");
-      const result = nerdamer(`factor(${inside})`).toString();
-
-      return {
-        result,
-        steps: [
-          `Expression detected: ${inside}`,
-          "Factored the expression symbolically.",
-          `Result: ${result}`
-        ]
-      };
-    }
-
-    if (expr.startsWith("simplify")) {
-      const inside = expr.replace("simplify", "");
-      const result = nerdamer(inside).toString();
-
-      return {
-        result,
-        steps: [
-          `Expression detected: ${inside}`,
-          "Simplified the expression symbolically.",
-          `Result: ${result}`
-        ]
-      };
-    }
-
-    if (expr.startsWith("diff") || expr.startsWith("differentiate")) {
-      const inside = expr.replace("differentiate", "").replace("diff", "");
-      const result = nerdamer(`diff(${inside},x)`).toString();
-
-      return {
-        result,
-        steps: [
-          `Function detected: ${inside}`,
-          "Applied symbolic differentiation with respect to x.",
-          `Derivative: ${result}`
-        ]
-      };
-    }
-
-    if (expr.startsWith("integrate")) {
-      const inside = expr.replace("integrate", "");
-      const result = nerdamer(`integrate(${inside},x)`).toString();
-
-      return {
-        result,
-        steps: [
-          `Function detected: ${inside}`,
-          "Applied symbolic integration with respect to x.",
-          `Integral: ${result} + C`
-        ]
-      };
-    }
-
-    const result = nerdamer(expr).toString();
-
-    return {
-      result,
-      steps: [
-        `Symbolic expression detected: ${expr}`,
-        "The expression was simplified using the CAS engine.",
-        `Result: ${result}`
-      ]
-    };
-
-  } catch {
-    return null;
-  }
-}
-
-
-/* ================= EVALUATION ================= */
-function evaluateExpression(expr) {
-  try {
-    if (!expr.trim()) return;
-
-    expr = cleanExpression(expr);
-    expr = autoCloseExpression(expr);
-
-    if (isSymbolicProblem(expr) && typeof nerdamer !== "undefined") {
-      const cas = runCAS(expr);
-
-      if (cas) {
-        resEl.textContent = cas.result;
-        showSteps(cas.steps);
-        speak(`The answer is ${cas.result}`);
-        return;
-      }
-    }
-
-    const result = math.evaluate(expr);
-    const resultText = result.toString();
-
-    lastResult = result;
-    contextActive = true;
-    expression = resultText;
-
-    renderMath(resEl, resultText);
-    showSteps(generateSteps(expr, resultText));
-
-    speak(`That equals ${resultText}`);
-
-  } catch {
-    resEl.textContent = "Error";
-    showSteps([
-      "The calculator could not solve this.",
-      "Try examples like sin(30), tan(45), mean([1,2,3]), 2 billion plus 3 trillion, solve 2x+5=15, diff x^3, or integrate x^2."
-    ]);
-    speak("Calculation error");
-  }
-}
-
-/* ================= VOICE PARSING ================= */
-function normalizeVoice(text) {
-  return text
-    .toLowerCase()
-
-    // huge numbers
-    .replace(/(\d+)\s*million/g, "($1*1000000)")
-    .replace(/(\d+)\s*billion/g, "($1*1000000000)")
-    .replace(/(\d+)\s*trillion/g, "($1*1000000000000)")
-    .replace(/(\d+)\s*quadrillion/g, "($1*1000000000000000)")
-
-    // commands
-    .replace(/what is|calculate|find|evaluate|compute/g, "")
-
-    // operators
-    .replace(/plus/g, "+")
-    .replace(/minus/g, "-")
-    .replace(/times|multiplied by/g, "*")
-    .replace(/divided by|over/g, "/")
-    .replace(/modulo|modulus|mod/g, "mod")
-
-    // equals
-    .replace(/equals|equal to|is equal to/g, "=")
-
-    // powers
-    .replace(/to the power of/g, "^")
-    .replace(/squared/g, "^2")
-    .replace(/cubed/g, "^3")
-
-    // scientific
-    .replace(/square root of/g, "sqrt(")
-    .replace(/sine of/g, "sin(")
-    .replace(/sin of/g, "sin(")
-    .replace(/cosine of/g, "cos(")
-    .replace(/cos of/g, "cos(")
-    .replace(/tangent of/g, "tan(")
-    .replace(/tan of/g, "tan(")
-    .replace(/log of/g, "log(")
-    .replace(/natural log of/g, "ln(")
-    .replace(/\bln of/g, "ln(")
-
-    // constants
-    .replace(/pi/g, "pi")
-    .replace(/euler'?s? number/g, "e")
-
-    // statistics
-    .replace(/mean of/g, "mean([")
-    .replace(/average of/g, "mean([")
-    .replace(/median of/g, "median([")
-    .replace(/standard deviation of/g, "std([")
-    .replace(/variance of/g, "variance([")
-    .replace(/minimum of/g, "min([")
-    .replace(/maximum of/g, "max([")
-    .replace(/\band\b/g, ",")
-
-    .replace(/\s+/g, "")
-    .replace(/[^0-9a-z+\-*/.^()=,\[\]!]/g, "");
-}
-
-function detectFollowUp(text) {
-  if (/add|plus/.test(text)) return "add";
-  if (/subtract|minus/.test(text)) return "subtract";
-  if (/multiply|times/.test(text)) return "multiply";
-  if (/divide|over/.test(text)) return "divide";
-  return null;
-}
-
-function extractNumber(text) {
-  const match = text.match(/-?\d+(\.\d+)?/);
-  return match ? math.bignumber(match[0]) : null;
-}
-
-function handleFollowUp(text) {
-  if (!contextActive || lastResult === null || typeof lastResult === "string") {
-    speak("Please start with a calculation first");
-    return;
-  }
-
-  const op = detectFollowUp(text);
-  const n = extractNumber(text);
-
-  if (!op || !n) return;
-
-  if (op === "add") lastResult = math.add(lastResult, n);
-  if (op === "subtract") lastResult = math.subtract(lastResult, n);
-  if (op === "multiply") lastResult = math.multiply(lastResult, n);
-  if (op === "divide") lastResult = math.divide(lastResult, n);
-
-  expression = lastResult.toString();
-  renderMath(resEl, expression);
-  showSteps([`Previous result used.`, `${op} ${n}`, `Final answer: ${expression}`]);
-  speak(`That equals ${expression}`);
-}
-
-/* ================= VOICE INPUT ================= */
-function setupVoice() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-  if (!SR) {
-    voiceBtn.disabled = true;
-    voiceBtn.textContent = "No Voice";
-    return;
-  }
-
-  recognition = new SR();
-  recognition.lang = "en-US";
-
-  recognition.onresult = e => {
-    const spoken = e.results[0][0].transcript.toLowerCase();
-
-    if (
-  spoken.includes("word problem") ||
-  spoken.includes("explain") ||
-  spoken.includes("solve this") ||
-  spoken.length > 40
-) {
-  solveWithAI(spoken);
-  return;
-}
-
-    if (spoken.includes("basic mode")) {
-      document.querySelector('[data-mode="basic"]').click();
-      return;
-    }
-
-    if (spoken.includes("scientific mode")) {
-      document.querySelector('[data-mode="scientific"]').click();
-      return;
-    }
-
-    if (spoken.includes("clear")) {
-      clearCalculator();
-      return;
-    }
-
-    if (contextActive && detectFollowUp(spoken)) {
-      handleFollowUp(spoken);
-      return;
-    }
-
-    const parsed = normalizeVoice(spoken);
-
-    if (parsed) {
-      expression = parsed;
-      updateExpression(expression);
-      evaluateExpression(expression);
-    }
-  };
-
-  voiceBtn.onclick = () => recognition.start();
-}
-
-async function solveWithAI(problem) {
-  try {
-    resEl.textContent = "Thinking...";
-    stepsBox.innerHTML = "<p>AI is analyzing the problem...</p>";
-
-    const response = await fetch("http://localhost:5000/solve-word-problem", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ problem })
+  function setButtons(enabled){for(const id of ["copyResult","readResult","readSteps"])$(id).disabled=!enabled;}
+  function renderHistory(){
+    const panel=$("historyPanel");panel.replaceChildren();
+    if(!history.length){const p=document.createElement("p");p.className="muted";p.textContent="No calculations yet.";panel.append(p);return;}
+    history.forEach(h=>{
+      const b=document.createElement("button");b.className="history-item";
+      const expression=document.createElement("span");expression.textContent=h.expression;
+      const answer=document.createElement("strong");answer.textContent=h.answer;
+      b.append(expression,answer);b.addEventListener("click",()=>{cancelRequest();input.value=h.expression;afterResult=false;setAngle(h.angle||"DEG");clearPreview();resultText(h.answer);current={answer:h.answer,steps:h.steps,kind:"History"};ans=null;try{if(h.numeric)ans=engine.solve(h.numeric,{angle:h.angle}).value;}catch{}afterResult=true;showSteps(h.steps);$("resultSource").textContent="Saved calculation · "+(h.angle||"DEG");$("stepsSubtitle").textContent="From your history";setButtons(true);input.focus();});
+      panel.append(b);
     });
-
-    const data = await response.json();
-
-    if (data.error) {
-      throw new Error(data.error);
-    }
-
-    expression = data.expression || problem;
-    expEl.textContent = expression;
-    resEl.textContent = data.answer;
-
-    showSteps(data.steps || ["No steps returned."]);
-    speak(data.spokenAnswer || `The answer is ${data.answer}`);
-
-  } catch (error) {
-    resEl.textContent = "AI Error";
-    showSteps([
-      "The AI backend could not solve this problem.",
-      "Make sure your backend server is running.",
-      "Check your API key and internet connection."
-    ]);
-    speak("AI solving failed");
   }
-}
-
-/* ================= BUTTON INPUT ================= */
-buttons.forEach(btn => {
-  btn.onclick = () => {
-    const v = btn.textContent;
-
-    if (v === "AC") {
-      clearCalculator();
-      return;
+  function displayAnswer(r, source, stamp){
+    if(stamp!==version)return;
+    current=r;afterResult=true;
+    ans=r.value??null;
+    input.value=r.expression||source;resultText(r.answer);
+    $("resultSource").textContent=r.kind+" · "+angle;
+    $("stepsSubtitle").textContent=r.kind==="AI tutor"?"AI-generated explanation · verify independently":"Computed locally";
+    showSteps(r.steps);setButtons(true);preview(r.tex,stamp);
+    history.unshift({expression:input.value,answer:r.answer,steps:r.steps,angle,numeric:r.value==null?null:engine.fmt(r.value,true)});history=history.slice(0,30);store("history",history);renderHistory();
+    speak(r.spokenAnswer||"The answer is "+speakable(r.answer));
+  }
+  function displayError(message,stamp){
+    if(stamp!==version)return;
+    current=null;afterResult=false;ans=null;clearPreview();resultText("Check input",true);
+    $("resultSource").textContent="Not calculated";$("stepsSubtitle").textContent="Check the expression";
+    showSteps([message,"Try a complete equation, a function such as sin(30), or a dataset such as mean([2,4,6])."]);setButtons(false);
+    speak(message);
+  }
+  function isWordProblem(s,err){return /\b(?:unrecognized word|unknown symbol|unknown function|could not interpret|unexpected)\b/i.test(err.message)&&/\b[a-z]{3,}\b/i.test(s);}
+  function calculate(source=input.value,fromVoice=false){
+    cancelRequest();const stamp=version, raw=String(source).trim();if(!raw){displayError("Enter a calculation first.",stamp);return;}
+    input.value=raw;afterResult=false;
+    try{
+      if(!engine)throw Error("The bundled math engine could not load. Check that the vendor folder is present.");
+      const r=engine.solve(raw,{angle,ans,voice:fromVoice});
+      if(ans!==null&&/\bans\b/.test(r.expression))r.expression=r.expression.replace(/\bans\b/g,"("+engine.fmt(ans,true)+")");
+      displayAnswer(r,raw,stamp);
+    }catch(error){
+      if($("autoAI").checked&&$("apiEndpoint").value&&isWordProblem(raw,error))askAI(raw);
+      else displayError(error.message||"Unable to calculate this expression.",stamp);
     }
-
-    if (v === "=") {
-      evaluateExpression(expression);
-      return;
+  }
+  const defaultEndpoint = ["localhost","127.0.0.1","::1"].includes(location.hostname)?"http://localhost:5000/solve-word-problem":"";
+  async function askAI(problem=input.value){
+    const text=String(problem).trim(),endpoint=$("apiEndpoint").value.trim();
+    cancelRequest();const stamp=version;
+    if(!text){displayError("Enter a word problem first.",stamp);return;}
+    if(!endpoint){displayError("Open AI word-problem tutor and set your backend endpoint.",stamp);return;}
+    try{
+      const url=new URL(endpoint);
+      if(url.protocol!=="https:"&&!(url.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(url.hostname)))throw Error("Use an HTTPS backend URL (HTTP is allowed only on localhost).");
+      if(location.protocol==="https:"&&url.protocol==="http:")throw Error("Hosted calculators need a deployed HTTPS backend, not localhost.");
+      controller=new AbortController();const requestController=controller;const timeout=setTimeout(()=>requestController.abort(),30000);
+      input.value=text;resultText("Thinking…");clearPreview();setButtons(false);current=null;ans=null;afterResult=false;$("stepsSubtitle").textContent="Online AI tutor";$("resultSource").textContent="Sending problem to your configured backend";showSteps(["Analyzing the problem."]);
+      try{
+        const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({problem:text,angle}),signal:controller.signal});
+        let data;try{data=await response.json();}catch{throw Error("The backend did not return JSON.");}
+        if(!response.ok||data.error)throw Error(data.error||"Backend error "+response.status);
+        if(typeof data.answer!=="string"||!Array.isArray(data.steps)||!data.steps.every(s=>typeof s==="string"))throw Error("The AI returned an invalid answer.");
+        if(stamp!==version)return;
+        $("aiStatus").textContent="AI answered. Check its reasoning before relying on it.";
+        displayAnswer({expression:data.expression||text,answer:data.answer,steps:[...data.steps,"AI-generated result; independently verify the answer."],spokenAnswer:data.spokenAnswer,value:null,kind:"AI tutor"},text,stamp);
+      }finally{clearTimeout(timeout);if(stamp===version)controller=null;}
+    }catch(e){if(stamp!==version)return;const msg=e.name==="AbortError"?"The AI request timed out.":e instanceof TypeError?"Could not reach the backend. Check that it is running, its URL is correct, and CORS permits this site.":e.message;$("aiStatus").textContent=msg;displayError(msg,stamp);}
+  }
+  function clear(){
+    cancelRequest();input.value="";ans=null;current=null;afterResult=false;clearPreview();resultText("0");$("resultSource").textContent="Ready to calculate";$("stepsSubtitle").textContent="Your working, explained.";emptySteps();setButtons(false);status("Ready for a new calculation.");
+  }
+  function edited(){cancelRequest();afterResult=false;clearPreview();current=null;setButtons(false);$("resultSource").textContent="Press = or Enter to calculate";}
+  function insert(value){
+    const continuing=/^(?:[+*/^%!-])/.test(value);
+    if(afterResult){
+      input.value=continuing&&ans!==null?"ans":"";
+      input.selectionStart=input.selectionEnd=input.value.length;
     }
-
-    if (v === "π") expression += "pi";
-    else if (v === "√") expression += "sqrt(";
-    else if (["sin", "cos", "tan", "log", "ln", "abs", "mod"].includes(v)) expression += `${v}(`;
-    else if (["mean", "median", "std", "variance", "min", "max"].includes(v)) {
-  expression += `${v}([`;
-}
-    else expression += v;
-
-    updateExpression(expression);
-  };
-});
-
-function clearCalculator() {
-  expression = "";
-  lastResult = null;
-  contextActive = false;
-
-  expEl.textContent = "0";
-  resEl.textContent = "—";
-  stepsBox.innerHTML = "<p>Steps will appear here after calculation.</p>";
-
-  speak("Calculator cleared");
-}
+    const a=input.selectionStart,b=input.selectionEnd;
+    input.setRangeText(value,a,b,"end");edited();
+    // Do not open the on-screen keyboard when tapping keypad controls.
+  }
+  document.querySelectorAll("[data-key],[data-action],[data-template]").forEach(b=>{
+    b.addEventListener("pointerdown",e=>e.preventDefault());
+    b.addEventListener("click",()=>{
+      if(b.dataset.key!==undefined)insert(b.dataset.key);
+      else if(b.dataset.template){input.value=b.dataset.template;input.selectionStart=input.selectionEnd=input.value.length;edited();}
+      else if(b.dataset.action==="calculate")calculate();
+      else if(b.dataset.action==="clear"){clear();speak("Calculator cleared");}
+      else if(b.dataset.action==="backspace"){
+        if(afterResult){input.value="";edited();return;}
+        const a=input.selectionStart,b=input.selectionEnd;
+        if(a!==b)input.setRangeText("",a,b,"end");else if(a>0)input.setRangeText("",a-1,a,"end");
+        edited();
+      }
+    });
+  });
+  input.addEventListener("input",edited);
+  input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();calculate();}});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"){clear();if(listening)recognition?.abort();}});
+  document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+  document.querySelectorAll("[data-angle]").forEach(b=>b.onclick=()=>setAngle(b.dataset.angle));
+  document.querySelectorAll("[data-example]").forEach(b=>b.onclick=()=>{if(b.dataset.science)setMode("scientific");if(b.dataset.example.includes("sin("))setAngle("DEG");calculate(b.dataset.example);});
+  $("speechToggle").checked=load("speak",true);$("speechToggle").onchange=()=>{store("speak",$("speechToggle").checked);if(!$("speechToggle").checked)window.speechSynthesis?.cancel();};
+  $("themeToggle").onclick=()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");
+  $("copyResult").onclick=async()=>{if(!current)return;try{await navigator.clipboard.writeText(current.answer);status("Answer copied.");}catch{status("Clipboard unavailable. Select the answer to copy.");}};
+  $("readResult").onclick=()=>current&&speak("The answer is "+speakable(current.answer),true);
+  $("readSteps").onclick=()=>current&&speak(current.steps.map((s,i)=>"Step "+(i+1)+". "+speakable(s)).join(". "),true);
+  $("clearHistory").onclick=()=>{history=[];store("history",[]);renderHistory();};
+  $("apiEndpoint").value=load("endpoint",defaultEndpoint);$("autoAI").checked=load("autoAI",false);
+  $("apiEndpoint").onchange=()=>store("endpoint",$("apiEndpoint").value.trim());
+  $("autoAI").onchange=()=>store("autoAI",$("autoAI").checked);$("askAI").onclick=()=>askAI();
+  function processVoice(text){
+    const q=text.trim().toLowerCase().replace(/[.!?]+$/,"");
+    status("Heard: “"+text+"”");
+    if(/^(?:switch to )?(?:basic|normal) mode$/.test(q)){setMode("basic");speak("Basic mode");return;}
+    if(/^(?:switch to )?scientific mode$/.test(q)){setMode("scientific");speak("Scientific mode");return;}
+    if(/^(?:clear|clear all|clear calculator|reset)$/.test(q)){clear();speak("Calculator cleared");return;}
+    if(/^(?:read|speak) (?:the )?steps$/.test(q)){if(current)speak(current.steps.join(". "),true);return;}
+    if(/^(?:read|speak) (?:the )?answer$/.test(q)){if(current)speak("The answer is "+speakable(current.answer),true);return;}
+    if(/^(?:use )?(?:degree|degrees|degree mode)$/.test(q)){setAngle("DEG");return;}
+    if(/^(?:use )?(?:radian|radians|radian mode)$/.test(q)){setAngle("RAD");return;}
+    if(/^(?:ask ai|explain with ai)\s+/.test(q)){askAI(text.replace(/^(?:ask ai|explain with ai)\s+/i,""));return;}
+    calculate(text,true);
+  }
+  function setListening(on){listening=on;voiceBtn.classList.toggle("listening",on);voiceBtn.setAttribute("aria-pressed",on);$("voiceLabel").textContent=on?"Stop listening":"Speak calculation";}
+  function setupVoice(){
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){voiceBtn.disabled=true;status("Voice input is unavailable in this browser. Type a calculation instead.");return;}
+    recognition=new SR();recognition.lang="en-US";recognition.continuous=false;recognition.interimResults=true;recognition.maxAlternatives=1;
+    let hadFinal=false,hadError=false;
+    recognition.onstart=()=>{hadFinal=false;hadError=false;setListening(true);status("Listening… speak your calculation.");};
+    recognition.onresult=e=>{
+      let interim="",final="";
+      for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)final+=r[0].transcript;else interim+=r[0].transcript;}
+      if(interim)status("Listening: "+interim);
+      if(final&&!hadFinal){hadFinal=true;processVoice(final);}
+    };
+    recognition.onerror=e=>{
+      hadError=true;setListening(false);
+      const messages={"not-allowed":"Microphone permission denied. Allow microphone access in browser settings.","service-not-allowed":"Your browser blocked the speech service.","no-speech":"No speech detected. Tap the microphone and try again.","audio-capture":"No microphone detected.","network":"Speech service unavailable. Check your internet connection.","aborted":"Listening stopped."};
+      status(messages[e.error]||"Voice recognition failed: "+e.error);
+    };
+    recognition.onend=()=>{setListening(false);if(!hadFinal&&!hadError)status("Tap to speak again.");};
+    voiceBtn.onclick=()=>{if(listening){recognition.stop();return;}window.speechSynthesis?.cancel();try{recognition.start();}catch{status("Voice recognizer is busy. Try again.");}};
+  }
+  setTheme(load("theme","dark"));setMode(load("mode","basic"));setAngle(load("angle","DEG"));
+  const old=load("history",[]);history=Array.isArray(old)?old.filter(h=>h&&typeof h.expression==="string"&&typeof h.answer==="string"&&Array.isArray(h.steps)).slice(0,30):[];renderHistory();setupVoice();
+  if(!engine)displayError("Math engine failed to load. Re-extract the full ZIP including the vendor folder.",version);
+})();
